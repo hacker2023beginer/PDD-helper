@@ -1,6 +1,7 @@
-import { useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, CheckCircle2, RotateCcw, X, XCircle } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowLeft, ArrowRight, Check, CheckCircle2, FolderPlus, RotateCcw, X, XCircle } from 'lucide-react';
 import { FocusBar } from './FocusBar.jsx';
+import { GROUP_COLORS } from '../constants.js';
 import { plural } from '../utils.js';
 
 function resultCopy(percent) {
@@ -10,12 +11,16 @@ function resultCopy(percent) {
   return { title: 'Пока есть пробелы', text: 'Вернитесь к карточкам, разберите ответы и попробуйте снова.' };
 }
 
-export function TestView({ group, onExit }) {
+export function TestView({ group, onExit, onCreateMistakesGroup }) {
   const cards = group.cards;
   const [index, setIndex] = useState(0);
   const [selectedId, setSelectedId] = useState(null);
   const [answers, setAnswers] = useState([]);
   const [finished, setFinished] = useState(false);
+  const [mistakeName, setMistakeName] = useState('');
+  const [mistakeSaving, setMistakeSaving] = useState(false);
+  const [mistakeError, setMistakeError] = useState('');
+  const [showMistakeForm, setShowMistakeForm] = useState(false);
 
   if (cards.length === 0) {
     return (
@@ -41,6 +46,10 @@ export function TestView({ group, onExit }) {
   const selectedIsCorrect = answered && selectedId === current.correctOptionId;
   const correctCount = answers.filter((answer) => answer.correct).length;
   const progressWidth = Math.round(((index + (answered ? 1 : 0)) / cards.length) * 100);
+  const wrongCardIds = answers.filter((answer) => !answer.correct).map((answer) => answer.cardId);
+  const wrongCards = wrongCardIds
+    .map((cardId) => cards.find((card) => card.id === cardId))
+    .filter(Boolean);
 
   const choose = (optionId) => {
     if (answered) return;
@@ -60,6 +69,15 @@ export function TestView({ group, onExit }) {
     setIndex((value) => value + 1);
     setSelectedId(null);
   };
+
+  useEffect(() => {
+    if (!answered || finished) return;
+    const timer = setTimeout(() => {
+      next();
+    }, 1500);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answered, index, finished]);
 
   const restart = () => {
     setIndex(0);
@@ -96,6 +114,111 @@ export function TestView({ group, onExit }) {
             <p className="result-card__score">
               Правильных ответов: <strong>{correctCount} из {cards.length}</strong>
             </p>
+            {wrongCards.length > 0 && (
+              <section className="result-mistakes" aria-labelledby="mistakes-title">
+                <div className="result-mistakes__head">
+                  <h2 id="mistakes-title">
+                    Ошибки: {wrongCards.length} {plural(wrongCards.length, ['карточка', 'карточки', 'карточек'])}
+                  </h2>
+                  <p>Эти карточки можно собрать в отдельную группу и повторить.</p>
+                </div>
+                <ul className="result-mistakes__list">
+                  {wrongCards.map((card) => (
+                    <li key={card.id} className="result-mistakes__item">
+                      {card.questionImageUrl || card.imageUrl ? (
+                        <img
+                          src={card.questionImageUrl || card.imageUrl}
+                          alt=""
+                          className="result-mistakes__thumb"
+                        />
+                      ) : (
+                        <span className="result-mistakes__thumb result-mistakes__thumb--text" aria-hidden="true" />
+                      )}
+                      <span className="result-mistakes__text">
+                        {card.question || 'Вопрос с фото'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+
+                {!showMistakeForm ? (
+                  <button
+                    type="button"
+                    className="btn btn--secondary"
+                    onClick={() => {
+                      setMistakeName(`Ошибки: ${group.name}`);
+                      setShowMistakeForm(true);
+                      setMistakeError('');
+                    }}
+                  >
+                    <FolderPlus size={18} />
+                    Создать группу из ошибок
+                  </button>
+                ) : (
+                  <form
+                    className="result-mistakes__form"
+                    onSubmit={async (event) => {
+                      event.preventDefault();
+                      if (mistakeSaving) return;
+                      const trimmed = mistakeName.replace(/\s+/g, ' ').trim();
+                      if (!trimmed) {
+                        setMistakeError('Введите название группы.');
+                        return;
+                      }
+                      setMistakeSaving(true);
+                      setMistakeError('');
+                      try {
+                        await onCreateMistakesGroup(group.id, wrongCardIds, {
+                          name: trimmed,
+                          description: '',
+                          color: GROUP_COLORS[0].value,
+                        });
+                      } catch (error) {
+                        setMistakeError(error?.message || 'Не удалось создать группу.');
+                        setMistakeSaving(false);
+                      }
+                    }}
+                  >
+                    <label className="field">
+                      <span className="field__label">Название новой группы</span>
+                      <input
+                        type="text"
+                        value={mistakeName}
+                        onChange={(event) => {
+                          setMistakeName(event.target.value);
+                          if (mistakeError) setMistakeError('');
+                        }}
+                        maxLength={80}
+                        autoFocus
+                      />
+                    </label>
+                    {mistakeError && (
+                      <p className="form-error" role="alert">
+                        {mistakeError}
+                      </p>
+                    )}
+                    <div className="result-mistakes__form-actions">
+                      <button
+                        type="button"
+                        className="btn btn--ghost"
+                        onClick={() => {
+                          setShowMistakeForm(false);
+                          setMistakeError('');
+                        }}
+                        disabled={mistakeSaving}
+                      >
+                        Отмена
+                      </button>
+                      <button type="submit" className="btn btn--primary" disabled={mistakeSaving}>
+                        {mistakeSaving && <RotateCcw size={18} className="spin" />}
+                        Создать группу
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </section>
+            )}
+
             <div className="result-actions">
               <button type="button" className="btn btn--primary" onClick={restart}>
                 <RotateCcw size={18} />
@@ -158,7 +281,7 @@ export function TestView({ group, onExit }) {
               <h2 className="test-card__image-question">Выберите правильный ответ</h2>
             )}
             <p className="test-card__hint">
-              {answered ? 'Ответ принят. Можно переходить дальше.' : 'Выберите один вариант ответа.'}
+              {answered ? 'Ответ принят. Следующий вопрос через 1,5 секунды.' : 'Выберите один вариант ответа.'}
             </p>
 
             <div className="test-options" role="group" aria-label="Варианты ответа">

@@ -10,6 +10,7 @@ import { ConfirmDialog } from './components/ConfirmDialog.jsx';
 import { Toast } from './components/Toast.jsx';
 import {
   createGroup,
+  createMistakesGroup,
   deleteCard as apiDeleteCard,
   deleteGroup as apiDeleteGroup,
   getLibrary,
@@ -157,6 +158,13 @@ export default function App() {
     return result.card;
   };
 
+  const handleCreateMistakesGroup = async (sourceGroupId, cardIds, values) => {
+    const { group } = await createMistakesGroup(sourceGroupId, cardIds, values);
+    await refreshLibrary();
+    notify('Группа с ошибками создана.');
+    setRoute({ name: 'group', groupId: group.id });
+  };
+
   const requestDeleteGroup = (group) => {
     const count = group.cards.length;
     setConfirm({
@@ -233,7 +241,14 @@ export default function App() {
       />
     );
   } else if (route.name === 'test' && activeGroup) {
-    content = <TestView key={`test-${activeGroup.id}`} group={activeGroup} onExit={() => openGroup(activeGroup.id)} />;
+    content = (
+      <TestView
+        key={`test-${activeGroup.id}`}
+        group={activeGroup}
+        onExit={() => openGroup(activeGroup.id)}
+        onCreateMistakesGroup={handleCreateMistakesGroup}
+      />
+    );
   } else {
     content = <LoadingScreen />;
   }

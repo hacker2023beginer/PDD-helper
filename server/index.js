@@ -314,6 +314,72 @@ app.delete('/api/groups/:groupId/cards/:cardId', async (req, res) => {
   res.json({ ok: true });
 });
 
+app.post('/api/groups/from-cards', async (req, res) => {
+  const raw = req.body || {};
+  const data = validateGroup(raw);
+  const sourceGroupId = String(raw.sourceGroupId ?? '').trim();
+  if (!sourceGroupId) throw httpError(400, 'Не указана исходная группа.');
+  const cardIds = Array.isArray(raw.cardIds) ? raw.cardIds.map(String) : [];
+  if (cardIds.length === 0) throw httpError(400, 'Не выбраны карточки.');
+
+  const imageCache = new Map();
+  async function copyImage(url) {
+    if (typeof url !== 'string' || !url.startsWith('/uploads/')) return null;
+    if (imageCache.has(url)) return imageCache.get(url);
+    const fileName = path.basename(url);
+    if (!fileName) return null;
+    const newFileName = `${Date.now()}-${randomUUID()}.jpg`;
+    try {
+      await fs.copyFile(path.join(UPLOADS_DIR, fileName), path.join(UPLOADS_DIR, newFileName));
+    } catch (error) {
+      if (error.code !== 'ENOENT') console.error('Could not copy image:', error);
+      imageCache.set(url, null);
+      return null;
+    }
+    const newUrl = `/uploads/${newFileName}`;
+    imageCache.set(url, newUrl);
+    return newUrl;
+  }
+
+  const result = await withLibrary(async (library) => {
+    const sourceGroup = findGroup(library, sourceGroupId);
+    const now = new Date().toISOString();
+    const group = {
+      id: randomUUID(),
+      ...data,
+      cards: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    for (const cardId of cardIds) {
+      const sourceCard = (sourceGroup.cards || []).find((item) => item.id === cardId);
+      if (!sourceCard) continue;
+      const card = {
+        id: randomUUID(),
+        question: sourceCard.question,
+        options: (sourceCard.options || []).map((option) => ({
+          id: typeof option?.id === 'string' && option.id ? option.id : randomUUID(),
+          text: option.text,
+        })),
+        correctOptionId: sourceCard.correctOptionId,
+        imageUrl: await copyImage(sourceCard.imageUrl),
+        questionImageUrl: await copyImage(sourceCard.questionImageUrl),
+        createdAt: now,
+        updatedAt: now,
+      };
+      group.cards.push(card);
+    }
+
+    if (group.cards.length === 0) {
+      throw httpError(400, 'Карточки не найдены в исходной группе.');
+    }
+    library.groups.push(group);
+    return { group };
+  });
+  res.status(201).json(result);
+});
+
 app.use('/api', (_req, _res, next) => next(httpError(404, 'Метод API не найден.')));
 
 app.use('/uploads', express.static(UPLOADS_DIR, { fallthrough: false, maxAge: '1h' }));
