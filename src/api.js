@@ -49,6 +49,14 @@ export function deleteCard(groupId, cardId) {
   });
 }
 
+export function createMistakesGroup(sourceGroupId, cardIds, values) {
+  return jsonRequest('/api/groups/from-cards', 'POST', {
+    sourceGroupId,
+    cardIds,
+    ...values,
+  });
+}
+
 export function saveCard(groupId, cardId, payload) {
   const form = new FormData();
   const { imageFile, ...card } = payload;

@@ -2057,6 +2057,22 @@ img {
   box-shadow: var(--shadow-md);
 }
 
+.test-card--split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.test-card--split .test-card__image {
+  align-items: center;
+  border-right: 1px solid var(--line);
+  border-bottom: none;
+}
+
+.test-card--split .test-card__image img {
+  max-height: 520px;
+}
+
 .test-card__image {
   display: flex;
   justify-content: center;
@@ -2361,6 +2377,75 @@ img {
   display: flex;
   justify-content: center;
   gap: 10px;
+  flex-wrap: wrap;
+}
+
+.result-mistakes {
+  width: 100%;
+  margin: 0 0 24px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  text-align: left;
+}
+
+.result-mistakes__head h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.result-mistakes__head p {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.result-mistakes__list {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.result-mistakes__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.result-mistakes__thumb {
+  width: 44px;
+  height: 44px;
+  object-fit: cover;
+  border-radius: 8px;
+  flex-shrink: 0;
+  background: var(--surface-2);
+}
+
+.result-mistakes__thumb--text {
+  display: inline-block;
+}
+
+.result-mistakes__text {
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+
+.result-mistakes__form {
+  display: grid;
+  gap: 10px;
+}
+
+.result-mistakes__form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -2990,5 +3075,16 @@ img {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+@media (max-width: 820px) {
+  .test-card--split {
+    display: block;
+  }
+
+  .test-card--split .test-card__image {
+    border-right: none;
+    border-bottom: 1px solid var(--line);
   }
 }

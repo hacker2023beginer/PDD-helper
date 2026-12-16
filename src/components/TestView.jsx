@@ -1,6 +1,7 @@
-import { useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, CheckCircle2, RotateCcw, X, XCircle } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowLeft, ArrowRight, Check, CheckCircle2, FolderPlus, RotateCcw, X, XCircle } from 'lucide-react';
 import { FocusBar } from './FocusBar.jsx';
+import { GROUP_COLORS } from '../constants.js';
 import { plural } from '../utils.js';
 
 function resultCopy(percent) {
@@ -10,12 +11,17 @@ function resultCopy(percent) {
   return { title: 'Пока есть пробелы', text: 'Вернитесь к карточкам, разберите ответы и попробуйте снова.' };
 }
 
-export function TestView({ group, onExit }) {
+export function TestView({ group, onExit, onCreateMistakesGroup }) {
   const cards = group.cards;
   const [index, setIndex] = useState(0);
   const [selectedId, setSelectedId] = useState(null);
+  const [timerActive, setTimerActive] = useState(false);
   const [answers, setAnswers] = useState([]);
   const [finished, setFinished] = useState(false);
+  const [mistakeName, setMistakeName] = useState('');
+  const [mistakeSaving, setMistakeSaving] = useState(false);
+  const [mistakeError, setMistakeError] = useState('');
+  const [showMistakeForm, setShowMistakeForm] = useState(false);
 
   if (cards.length === 0) {
     return (
@@ -41,29 +47,103 @@ export function TestView({ group, onExit }) {
   const selectedIsCorrect = answered && selectedId === current.correctOptionId;
   const correctCount = answers.filter((answer) => answer.correct).length;
   const progressWidth = Math.round(((index + (answered ? 1 : 0)) / cards.length) * 100);
+  const wrongCardIds = answers.filter((answer) => !answer.correct).map((answer) => answer.cardId);
+  const wrongCards = wrongCardIds
+    .map((cardId) => cards.find((card) => card.id === cardId))
+    .filter(Boolean);
 
   const choose = (optionId) => {
     if (answered) return;
     setSelectedId(optionId);
+    setTimerActive(true);
     setAnswers((previous) => [
-      ...previous,
+      ...previous.filter((answer) => answer.cardId !== current.id),
       { cardId: current.id, optionId, correct: optionId === current.correctOptionId },
     ]);
   };
 
-  const next = () => {
-    if (!answered) return;
-    if (index + 1 >= cards.length) {
+  const goTo = (targetIndex) => {
+    if (targetIndex >= cards.length) {
+      setTimerActive(false);
+      setAnswers((previous) => {
+        const answeredIds = new Set(previous.map((answer) => answer.cardId));
+        const skipped = cards
+          .filter((card) => !answeredIds.has(card.id))
+          .map((card) => ({ cardId: card.id, optionId: null, correct: false, skipped: true }));
+        return skipped.length ? [...previous, ...skipped] : previous;
+      });
       setFinished(true);
       return;
     }
-    setIndex((value) => value + 1);
-    setSelectedId(null);
+    const nextIndex = Math.max(0, targetIndex);
+    const targetCard = cards[nextIndex];
+    const saved = answers.find((answer) => answer.cardId === targetCard.id);
+    setTimerActive(false);
+    setIndex(nextIndex);
+    setSelectedId(saved ? saved.optionId : null);
   };
+
+  const next = () => {
+    goTo(index + 1);
+  };
+
+  useEffect(() => {
+    if (answered || finished) return;
+    const onKeyDown = (event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        next();
+        return;
+      }
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        if (index > 0) goTo(index - 1);
+        return;
+      }
+      if (event.key === 'F3') {
+        event.preventDefault();
+        choose(current.correctOptionId);
+        return;
+      }
+      const num = Number(event.key);
+      if (!Number.isInteger(num) || num < 1 || num > current.options.length) return;
+      event.preventDefault();
+      choose(current.options[num - 1].id);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answered, finished, current, index, answers]);
+
+  useEffect(() => {
+    if (!answered || !timerActive || finished) return;
+    const onKeyDown = (event) => {
+      if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        next();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answered, timerActive, finished, index, answers]);
+
+  useEffect(() => {
+    if (!answered || !timerActive || finished) return;
+    const timer = setTimeout(() => {
+      next();
+    }, 400);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answered, timerActive, index, finished]);
 
   const restart = () => {
     setIndex(0);
     setSelectedId(null);
+    setTimerActive(false);
     setAnswers([]);
     setFinished(false);
   };
@@ -96,6 +176,111 @@ export function TestView({ group, onExit }) {
             <p className="result-card__score">
               Правильных ответов: <strong>{correctCount} из {cards.length}</strong>
             </p>
+            {wrongCards.length > 0 && (
+              <section className="result-mistakes" aria-labelledby="mistakes-title">
+                <div className="result-mistakes__head">
+                  <h2 id="mistakes-title">
+                    Ошибки: {wrongCards.length} {plural(wrongCards.length, ['карточка', 'карточки', 'карточек'])}
+                  </h2>
+                  <p>Эти карточки можно собрать в отдельную группу и повторить.</p>
+                </div>
+                <ul className="result-mistakes__list">
+                  {wrongCards.map((card) => (
+                    <li key={card.id} className="result-mistakes__item">
+                      {card.questionImageUrl || card.imageUrl ? (
+                        <img
+                          src={card.questionImageUrl || card.imageUrl}
+                          alt=""
+                          className="result-mistakes__thumb"
+                        />
+                      ) : (
+                        <span className="result-mistakes__thumb result-mistakes__thumb--text" aria-hidden="true" />
+                      )}
+                      <span className="result-mistakes__text">
+                        {card.question || 'Вопрос с фото'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+
+                {!showMistakeForm ? (
+                  <button
+                    type="button"
+                    className="btn btn--secondary"
+                    onClick={() => {
+                      setMistakeName(`Ошибки: ${group.name}`);
+                      setShowMistakeForm(true);
+                      setMistakeError('');
+                    }}
+                  >
+                    <FolderPlus size={18} />
+                    Создать группу из ошибок
+                  </button>
+                ) : (
+                  <form
+                    className="result-mistakes__form"
+                    onSubmit={async (event) => {
+                      event.preventDefault();
+                      if (mistakeSaving) return;
+                      const trimmed = mistakeName.replace(/\s+/g, ' ').trim();
+                      if (!trimmed) {
+                        setMistakeError('Введите название группы.');
+                        return;
+                      }
+                      setMistakeSaving(true);
+                      setMistakeError('');
+                      try {
+                        await onCreateMistakesGroup(group.id, wrongCardIds, {
+                          name: trimmed,
+                          description: '',
+                          color: GROUP_COLORS[0].value,
+                        });
+                      } catch (error) {
+                        setMistakeError(error?.message || 'Не удалось создать группу.');
+                        setMistakeSaving(false);
+                      }
+                    }}
+                  >
+                    <label className="field">
+                      <span className="field__label">Название новой группы</span>
+                      <input
+                        type="text"
+                        value={mistakeName}
+                        onChange={(event) => {
+                          setMistakeName(event.target.value);
+                          if (mistakeError) setMistakeError('');
+                        }}
+                        maxLength={80}
+                        autoFocus
+                      />
+                    </label>
+                    {mistakeError && (
+                      <p className="form-error" role="alert">
+                        {mistakeError}
+                      </p>
+                    )}
+                    <div className="result-mistakes__form-actions">
+                      <button
+                        type="button"
+                        className="btn btn--ghost"
+                        onClick={() => {
+                          setShowMistakeForm(false);
+                          setMistakeError('');
+                        }}
+                        disabled={mistakeSaving}
+                      >
+                        Отмена
+                      </button>
+                      <button type="submit" className="btn btn--primary" disabled={mistakeSaving}>
+                        {mistakeSaving && <RotateCcw size={18} className="spin" />}
+                        Создать группу
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </section>
+            )}
+
             <div className="result-actions">
               <button type="button" className="btn btn--primary" onClick={restart}>
                 <RotateCcw size={18} />
@@ -145,7 +330,7 @@ export function TestView({ group, onExit }) {
           </div>
         </header>
 
-        <article className="test-card">
+        <article className={`test-card${questionImageUrl ? ' test-card--split' : ''}`}>
           {questionImageUrl && (
             <div className="test-card__image">
               <img key={current.id} src={questionImageUrl} alt="Изображение к вопросу" />
@@ -158,7 +343,9 @@ export function TestView({ group, onExit }) {
               <h2 className="test-card__image-question">Выберите правильный ответ</h2>
             )}
             <p className="test-card__hint">
-              {answered ? 'Ответ принят. Можно переходить дальше.' : 'Выберите один вариант ответа.'}
+              {answered
+                ? 'Ответ принят. Следующий вопрос через 0,4 секунды.'
+                : `Выберите вариант мышкой или клавишей 1–${current.options.length}. Стрелка вправо — пропустить вопрос, влево — вернуться. F3 — ответить правильно.`}
             </p>
 
             <div className="test-options" role="group" aria-label="Варианты ответа">
@@ -176,6 +363,7 @@ export function TestView({ group, onExit }) {
                     aria-pressed={isSelected}
                   >
                     <span className="test-option__num">{optionIndex + 1}</span>
+                    {/* клавиши 1–9 выбирают вариант */}
                     <span className="test-option__text">{option.text}</span>
                     {isSelected &&
                       (isCorrectChoice ? (
