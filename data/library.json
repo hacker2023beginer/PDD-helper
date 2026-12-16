@@ -2391,7 +2391,7 @@
           ],
           "correctOptionId": "3b52538f-3fda-4d00-9951-5b89a4212799",
           "imageUrl": "/uploads/photo2_36-aa732050-5ba0-4ce8-a17c-b922cea483e3.jpg",
-          "questionImageUrl": null,
+          "questionImageUrl": "/uploads/photo2_36-aa732050-5ba0-4ce8-a17c-b922cea483e3-question.jpg",
           "createdAt": "2026-12-15T22:37:15.883Z",
           "updatedAt": "2026-12-15T22:37:15.883Z"
         },
@@ -2596,5 +2596,5 @@
       "updatedAt": "2026-12-15T22:37:15.883Z"
     }
   ],
-  "updatedAt": "2026-12-15T22:37:15.883Z"
+  "updatedAt": "2026-12-15T23:05:41.741Z"
 }

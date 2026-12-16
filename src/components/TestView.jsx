@@ -15,6 +15,7 @@ export function TestView({ group, onExit, onCreateMistakesGroup }) {
   const cards = group.cards;
   const [index, setIndex] = useState(0);
   const [selectedId, setSelectedId] = useState(null);
+  const [timerActive, setTimerActive] = useState(false);
   const [answers, setAnswers] = useState([]);
   const [finished, setFinished] = useState(false);
   const [mistakeName, setMistakeName] = useState('');
@@ -54,34 +55,95 @@ export function TestView({ group, onExit, onCreateMistakesGroup }) {
   const choose = (optionId) => {
     if (answered) return;
     setSelectedId(optionId);
+    setTimerActive(true);
     setAnswers((previous) => [
-      ...previous,
+      ...previous.filter((answer) => answer.cardId !== current.id),
       { cardId: current.id, optionId, correct: optionId === current.correctOptionId },
     ]);
   };
 
-  const next = () => {
-    if (!answered) return;
-    if (index + 1 >= cards.length) {
+  const goTo = (targetIndex) => {
+    if (targetIndex >= cards.length) {
+      setTimerActive(false);
+      setAnswers((previous) => {
+        const answeredIds = new Set(previous.map((answer) => answer.cardId));
+        const skipped = cards
+          .filter((card) => !answeredIds.has(card.id))
+          .map((card) => ({ cardId: card.id, optionId: null, correct: false, skipped: true }));
+        return skipped.length ? [...previous, ...skipped] : previous;
+      });
       setFinished(true);
       return;
     }
-    setIndex((value) => value + 1);
-    setSelectedId(null);
+    const nextIndex = Math.max(0, targetIndex);
+    const targetCard = cards[nextIndex];
+    const saved = answers.find((answer) => answer.cardId === targetCard.id);
+    setTimerActive(false);
+    setIndex(nextIndex);
+    setSelectedId(saved ? saved.optionId : null);
+  };
+
+  const next = () => {
+    goTo(index + 1);
   };
 
   useEffect(() => {
-    if (!answered || finished) return;
+    if (answered || finished) return;
+    const onKeyDown = (event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        next();
+        return;
+      }
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        if (index > 0) goTo(index - 1);
+        return;
+      }
+      if (event.key === 'F3') {
+        event.preventDefault();
+        choose(current.correctOptionId);
+        return;
+      }
+      const num = Number(event.key);
+      if (!Number.isInteger(num) || num < 1 || num > current.options.length) return;
+      event.preventDefault();
+      choose(current.options[num - 1].id);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answered, finished, current, index, answers]);
+
+  useEffect(() => {
+    if (!answered || !timerActive || finished) return;
+    const onKeyDown = (event) => {
+      if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        next();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answered, timerActive, finished, index, answers]);
+
+  useEffect(() => {
+    if (!answered || !timerActive || finished) return;
     const timer = setTimeout(() => {
       next();
-    }, 1500);
+    }, 400);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [answered, index, finished]);
+  }, [answered, timerActive, index, finished]);
 
   const restart = () => {
     setIndex(0);
     setSelectedId(null);
+    setTimerActive(false);
     setAnswers([]);
     setFinished(false);
   };
@@ -268,7 +330,7 @@ export function TestView({ group, onExit, onCreateMistakesGroup }) {
           </div>
         </header>
 
-        <article className="test-card">
+        <article className={`test-card${questionImageUrl ? ' test-card--split' : ''}`}>
           {questionImageUrl && (
             <div className="test-card__image">
               <img key={current.id} src={questionImageUrl} alt="Изображение к вопросу" />
@@ -281,7 +343,9 @@ export function TestView({ group, onExit, onCreateMistakesGroup }) {
               <h2 className="test-card__image-question">Выберите правильный ответ</h2>
             )}
             <p className="test-card__hint">
-              {answered ? 'Ответ принят. Следующий вопрос через 1,5 секунды.' : 'Выберите один вариант ответа.'}
+              {answered
+                ? 'Ответ принят. Следующий вопрос через 0,4 секунды.'
+                : `Выберите вариант мышкой или клавишей 1–${current.options.length}. Стрелка вправо — пропустить вопрос, влево — вернуться. F3 — ответить правильно.`}
             </p>
 
             <div className="test-options" role="group" aria-label="Варианты ответа">
@@ -299,6 +363,7 @@ export function TestView({ group, onExit, onCreateMistakesGroup }) {
                     aria-pressed={isSelected}
                   >
                     <span className="test-option__num">{optionIndex + 1}</span>
+                    {/* клавиши 1–9 выбирают вариант */}
                     <span className="test-option__text">{option.text}</span>
                     {isSelected &&
                       (isCorrectChoice ? (
